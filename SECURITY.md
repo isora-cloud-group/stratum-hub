@@ -3,23 +3,24 @@
 **Repository:** `stratum-hub` (Stratum Sovereign Multi-Tenant Architecture Hub)  
 **Security Operations:** security@isora.com.co  
 **General Inquiries:** contact@isora.com.co  
-**Revision:** v2.0.0  
+**Revision:** v3.0.0  
 **Status:** Production  
 
 ---
 
 ## 1. Supported Revisions
 
-Security updates are provided for the following active revisions across the suite:
+Security updates are provided for the following active revisions across the suite (10 repositories):
 
 | Component | Supported Revision | Status |
 | :--- | :---: | :--- |
-| `stratum-hub` | v2.0.x | Active / Supported |
-| `stratum-core` | v2.0.x | Active / Supported |
-| `stratum-cli` | v2.0.x | Active / Supported |
-| `stratum-org` | v1.1.x | Active / Supported |
-| Tier 3 Workloads (`laravel`, `overleaf`, `python`, `node`, `spring`, `nextcloud`) | v1.0.x - v3.x | Active / Supported |
-| Legacy Platform Baseline | v1.x | Supported |
+| `stratum-hub` | v3.0.x | Active / Supported |
+| `stratum-core` | v3.0.x | Active / Supported |
+| `stratum-cli` | v3.0.x | Active / Supported |
+| `stratum-org` | v3.0.x | Active / Supported |
+| Tier 3 Workloads (`stratum-laravel`, `stratum-python`, `stratum-node`, `stratum-spring`, `stratum-nextcloud`) | v2.0.x - v3.x | Active / Supported |
+| `overleaf-stratum` (`stratum-overleaf`) | v3.2.x | Active / Supported |
+| Legacy Platform Baseline (`v1.x` - `v2.0.x` Redis) | < v3.0 | Security-only / Migrating to Valkey |
 | Older releases | < v1.0 | Unsupported |
 
 The current revision of each component is declared in its respective repository descriptor and `README.md`. Consumers are expected to track current releases.
@@ -75,21 +76,23 @@ Security responses adhere to the following service targets:
 
 ### 5.1 In-Scope Targets
 
-* Configuration errors within Docker Compose descriptors across all components.
-* Multi-tenant network isolation failures, lateral movement vectors, or cross-island packet routing.
-* Subnet routing flaws permitting communication to unattached network namespaces or physical host interfaces.
-* Container capability configurations exceeding required baselines (`cap_drop`, `cap_add`, `no-new-privileges`).
+* Configuration errors within Docker Compose descriptors across all components (including missing explicit scenario `profiles:` or invalid `external: true` + `internal: true` combinations).
+* Multi-organization tenant isolation failures, kernel `DOCKER-USER` firewall bypasses, or cross-namespace packet routing.
+* Bypass of `stratum-apps-gatekeeper` strict whitelist routing (`^app-[a-z0-9-]+$`), external `X-Stratum-Upstream`/`X-Stratum-Port` injection, or `stratum_applications` access to gatekeeper `:8080` / NPM `:81`.
+* Zero Public Ports (`0.0.0.0` / `::`) violations or `NPM_ADMIN_BIND` exposure outside loopback / Tailscale `100.64.0.0/10`.
+* Container capability configurations exceeding required baselines (`cap_drop`, `cap_add`, `no-new-privileges`, `read_only`).
 * Secret or credential exposure in version-controlled configurations.
 * Boundary Layer-4 stream routing flaws in `stratum-core` persistence proxies.
 
 ### 5.2 Out-of-Scope Targets
 
-* Vulnerabilities residing in upstream third-party container images (`postgres`, `mongo`, `redis`, `nginx`, `alpine`, `cloudflared`). Report these to upstream maintainers.
+* Vulnerabilities residing in upstream third-party container images (`postgres`, `mongo`, `valkey`, `nginx`, `alpine`, `cloudflared`, `jc21/nginx-proxy-manager`, `nextcloud`, `sharelatex/sharelatex`; Redis® compatibility references are nominative only). Report these upstream; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for license governance.
+* Peer application-to-application exposure within shared standard networks (`stratum_<org>_internal` in `multi-org` or `stratum_applications` in `unique-org`) where the operator elected standard profiles rather than `*-dedicated` profiles (governed by Shared Responsibility).
 * Vulnerabilities in the Docker Engine daemon or Linux kernel.
 * Vulnerabilities in Cloudflare edge infrastructure or protocols.
 * Social engineering attacks against infrastructure operators.
-* Denial-of-service attacks requiring pre-existing physical host or root access.
-* Host operating system misconfigurations outside Stratum automation.
+* Denial-of-service attacks requiring pre-existing host root access.
+* Host OS misconfigurations outside `scripts/stratum-firewall.sh`.
 
 ---
 
@@ -124,6 +127,6 @@ Security research conducted in good faith against deployments of Stratum compone
 | **Repository** | `stratum-hub` |
 | **Security Contact** | security@isora.com.co |
 | **General Contact** | contact@isora.com.co |
-| **Revision** | v2.0.0 |
+| **Revision** | v3.0.0 |
 | **Status** | Production |
 | **Classification** | Public Security Policy |

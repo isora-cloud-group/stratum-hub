@@ -10,14 +10,16 @@
 ## 2. Inviolable Architectural Invariants
 Any technical modification or code proposed for the Stratum ecosystem must unconditionally respect:
 
-1. **Zero Host Ports:** Never map ports directly onto physical host network interfaces (`ports: - "8080:8080"` or similar). All ingress traffic enters strictly through outbound encrypted edge tunnels into `stratum_dmz`.
-2. **Blind Persistence Network:** The `stratum_database_internal` bridge network must always maintain `internal: true`. It has no default gateway and no route to the internet.
-3. **Layer-4 Persistence Mediation:** Database engines (PostgreSQL, MongoDB) are never attached directly to `stratum_dmz`. Tenant access must be mediated via the Layer-4 TCP stream proxy `stratum-database-nginx`.
-4. **Blind Tenant Island:** Each tenant bridge network (`stratum_<org>_internal`) is strictly blind (`internal: true`). Tenant workloads have no route to the DMZ and cannot reach neighboring tenant networks.
-5. **Dedicated Sovereign Local Redis:** Every tenant operates its own Redis 7 container inside its private network. Shared multi-tenant Redis instances with logical database indices are prohibited.
-6. **Zero External Runtime Dependencies in `stratum-cli`:** The administrative CLI must execute exclusively using the Python 3.10+ standard library (zero pip packages required at runtime).
-7. **Deterministic Slugs:** All organization and service identifiers must validate against:
-   `^[a-z0-9]+(?:-[a-z0-9]+)*$`
+1. **Zero Public Ports (`0.0.0.0` Prohibited):** No service may bind `0.0.0.0`, `::`, or public NICs. Two explicit, audited exceptions apply under `ADR-0007`: `NPM_ADMIN_BIND` in `--profile unique-org` (loopback `127.0.0.0/8`/`::1`, Tailscale `100.64.0.0/10`, or omitted via tunnel override) and optional `127.0.0.1` binding strictly inside the `standalone` dev profile.
+2. **Linux Network Namespaces & `DOCKER-USER` Firewall:**
+   - All internal bridges (`stratum_dmz`, `stratum_database_internal`, `stratum_gateway_internal`, `stratum_applications`, `stratum_<org>_ingress`, `stratum_<org>_internal`, `<app>_internal`) enforce `internal: true` solely where created (never combined with `external: true`).
+   - Egress (`stratum_egress`, optional `stratum_outbound`) uses `enable_icc: "false"` and idempotent kernel `DOCKER-USER` rules. Describe this strictly as kernel network namespace and firewall isolation (never "physical").
+3. **Layer-4 Persistence Mediation & Least Privilege:** Database engines (`postgres:16-alpine` with `scram-sha-256`, `mongo:8.0`) are never attached directly to `stratum_dmz` or `stratum_applications`. Access uses L4 proxy mediation (`stratum-database-nginx` / `stratum-apps-gatekeeper`) and dedicated `<org>_<service>` roles with `REVOKE ALL ON DATABASE ... FROM PUBLIC`.
+4. **Explicit Scenario Profiles (`ADR-0006`):** Every scenario-specific service declares explicit `profiles:` (`multi-org`, `multi-org-dedicated`, `unique-org`, `unique-org-dedicated`, `standalone`). No unprofiled workload services; no `all` profile.
+5. **Dedicated Sovereign Valkey (`ADR-0005`):** Sovereign caches use `valkey/valkey:8.1-alpine` (BSD-3-Clause), UID `999:1000`, `read_only: true`, `--maxmemory-policy allkeys-lru`, and `--aclfile` disabling `CONFIG`, `MODULE`, `DEBUG`, `SHUTDOWN`. Mention Redis® only nominatively for RESP compatibility.
+6. **Zero External Runtime Dependencies in `stratum-cli`:** The administrative CLI executes exclusively using the Python 3.10+ standard library.
+7. **Deterministic Slugs:** All organization and project identifiers validate against:
+   `^[a-z][a-z0-9-]{0,31}$` (and unique-org aliases match `^app-[a-z0-9][a-z0-9-]{0,48}$`).
 
 ---
 

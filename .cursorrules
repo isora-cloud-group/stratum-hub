@@ -1,10 +1,12 @@
 # .cursorrules — Stratum Hub Rules for AI and IDE
 
 # 1. Architectural Integrity
-- Maintain the single-source-of-truth directory for all Stratum repositories.
+- Maintain the single-source-of-truth directory for all 10 Stratum repositories.
 - Enforce the foundational principle: "Isolation by design, not by discipline".
-- Ensure repository links, component names, and compatibility matrix stay synchronized.
-- The Zero Host Ports invariant must be enforced across all documentation and guides.
+- Ensure repository links, supported scenario matrices (5 profiles; 4 profiles on Nextcloud/Overleaf), and compatibility matrix stay synchronized.
+- Enforce the Zero Public Ports invariant (`0.0.0.0` strictly prohibited; audited exceptions strictly for `NPM_ADMIN_BIND` loopback/Tailscale/tunnel and `standalone` `127.0.0.1`).
+- Cache tier runs Valkey (`valkey/valkey:8.1-alpine`, BSD-3-Clause) with ACL hardening (Redis® referenced strictly nominatively for RESP compatibility).
+- Describe isolation accurately as Linux kernel network namespaces and `DOCKER-USER` netfilter firewalling (never "physical").
 
 # 2. Versioning & Licensing
 - All artifacts must specify: Apache License, Version 2.0 (Apache-2.0).

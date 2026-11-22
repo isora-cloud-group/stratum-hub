@@ -1,8 +1,29 @@
 # Changelog
 
-All notable changes to the **Stratum Sovereign Multi-Tenant** architecture and platform are documented in this file.
+All notable changes to the **Stratum Sovereign Architecture** specification and central hub are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+---
+
+## [3.0.0] - 2026-11-22
+
+### Added
+- **Five-Scenario Explicit Compose Profile Architecture (`ADR-0006`):**
+  - `multi-org`: Multi-organization sovereign hosting with dedicated per-tenant `stratum_<org>_ingress` tunnels directly to `nginx-org-boundary` (removing shared NPM from multi-org), Valkey 8.1 cache per tenant, and central L4-proxied persistence (`<org>_<service>` dedicated DB roles).
+  - `multi-org-dedicated`: Same perimeter with private `<app>_internal` (`internal: true`) networks isolating dedicated persistence and Valkey engines per critical workload.
+  - `unique-org`: Single-organization profile inside `stratum-core/gateway` (`cloudflared` + `NPM` + `stratum-apps-gatekeeper` with `allow ${STRATUM_DMZ_SUBNET}; deny all;` and strict `^app-[a-z0-9-]+$` whitelist routing to `stratum_applications`).
+  - `unique-org-dedicated`: Single-organization gatekeeper paired with private per-app `<app>_internal` (`internal: true`) database/Valkey confinement.
+  - `standalone`: Isolated local development mode (`standalone_local` `enable_icc=false` bridge + `app_internal` `internal: true`), allowing optional `127.0.0.1` binding strictly in dev.
+  - Optional `docker-compose.outbound.yml` overlay (`stratum_outbound`, `enable_icc=false`) disabled by default for justified web egress.
+- **Linux Kernel `DOCKER-USER` Firewall Automation:** Added `scripts/stratum-firewall.sh` (IPv4/IPv6 chains + systemd unit), `scripts/init-core-networks.sh`, and `scripts/verify-isolation.sh` in `stratum-core`.
+- **Control Plane `stratum-cli` v3.0.0:** Added `stratum org create`, `stratum org delete`, `stratum db drop`, `stratum db rotate-password`, `stratum route add --push-target`, `stratum route unique-org`, per-service `<org>_<service>` PostgreSQL/MongoDB roles, `REVOKE ALL ON DATABASE ... FROM PUBLIC`, `scram-sha-256` verification, stdin SQL/JS delivery, and comprehensive 10-point PASS/FAIL `stratum doctor`.
+- **Governance & Supply Chain Documentation:** Added [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), `ADR-0005`, `ADR-0006`, `ADR-0007`, Shared Responsibility model, scenario-nuanced compliance mapping, and hub CI verification (`.github/workflows/ci.yml`).
+
+### Changed
+- **Valkey Migration (`ADR-0005`):** Replaced Redis with `valkey/valkey:8.1-alpine` (BSD-3-Clause), UID `999:1000`, `read_only: true`, and `--aclfile` disabling `CONFIG`, `MODULE`, `DEBUG`, and `SHUTDOWN` (with queue-drain operational notice before migration and strictly nominative RESP references).
+- **Zero Public Ports (`ADR-0007`):** Replaced the ambiguous "Zero Host Ports" phrasing with **Zero Public Ports (`0.0.0.0` prohibited)** and documented audited exceptions (`NPM_ADMIN_BIND` in loopback/Tailscale `100.64.0.0/10` or Cloudflare Access tunnel override, and `standalone` `127.0.0.1`).
+- **Matrix & Terminology Synchronization:** Updated repository count explicitly to the **10 Stratum repositories**, synchronized container UIDs/base images (`serversideup/php:8.4`, `nextcloud:31-apache`, `sharelatex/sharelatex:5.5.0`, `postgres:16-alpine`, `mongo:8.0`, `nginx:1.28-alpine`), removed inaccurate `entropy.py` thermal claims, and clarified isolation as Linux kernel network namespaces and `DOCKER-USER` firewalling.
 
 ---
 
@@ -10,44 +31,5 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 - **Central Repository `stratum-hub`:** Master integration catalog, technical reference specifications, and ADR directory for the ecosystem.
-- **Four-Tier Zero-Trust Topology:**
-  - Tier 0: Ingress perimeter mediated via Cloudflare Zero Trust tunnels.
-  - Tier 1: Platform Core with DMZ perimeter subnet and blind internal persistence network (`internal: true`).
-  - Tier 2: Tenant Islands featuring dual-homed front routers and dedicated sovereign local Redis 7 instances.
-  - Tier 3: Standardized containerized workloads (Python, Node.js, Spring Boot, Laravel, Overleaf, and Nextcloud).
-- **Control Plane `stratum-cli` v2.0.0:**
-  - Zero-dependency runtime architecture implemented entirely within the Python 3.10+ standard library.
-  - Multi-source physical cryptographic entropy harvesting with HMAC-SHA512 sponge compression.
-  - Deterministic CLI operations for tenant provisioning (`org create`), database configuration (`db create`), and preventive health auditing (`doctor`).
-- **Standardized Container Hardening:**
-  - Universal Linux capability dropping (`cap_drop: [ALL]`).
-  - Privilege escalation prevention (`security_opt: ["no-new-privileges:true"]`).
-  - Immutable root filesystems (`read_only: true`), volatile mounts on `tmpfs`, and PID 1 zombie reaping via `tini`.
-
-### Changed
-- Migrated all repository links and references to the official organizational namespace `https://github.com/isora-cloud-group/stratum-*`.
-- Decoupled database engines from the DMZ network using strict Layer-4 TCP stream proxies (`stratum-database-nginx`).
-
-### Removed
-- Eliminated all host port publications (`ports:`) bound directly to physical host interfaces (`0.0.0.0`) in production environments (Zero Host Ports invariant).
-
----
-
-## [1.1.0] - 2026-07-15
-
-### Added
-- Split-horizon routing support within the per-tenant Nginx routing tier.
-- Volatile memory isolation using dedicated local Redis containers per tenant.
-- Official workload template for collaborative LaTeX authoring via Overleaf Community Edition.
-
-### Changed
-- Refactored Docker network management to enforce `internal: true` directives across tenant subnets.
-
----
-
-## [1.0.0] - 2026-03-10
-
-### Added
-- Foundational architectural synthesis of the sovereign multi-tenant container model.
-- Core persistence subsystem prototype supporting PostgreSQL and MongoDB.
-- Initial tenant provisioning automation scripts and network namespace isolation policies.
+- **Four-Tier Topology & Control Plane `stratum-cli` v2.0.0.**
+- **Standardized Container Hardening Baseline.**
