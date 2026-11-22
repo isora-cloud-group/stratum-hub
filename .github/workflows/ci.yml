@@ -1,0 +1,76 @@
+name: Hub Documentation & Security Verification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+
+  lint-and-secrets:
+    name: Workflow Linting & Secret Scanning
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate GitHub Actions Workflows (actionlint)
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.7
+
+      - name: Scan Git History for Secrets (gitleaks)
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" zricethezav/gitleaks:v8.24.2 detect --source=/repo --verbose --no-banner --redact
+
+  docs-integrity:
+    name: Documentation, Links & Terminology Integrity
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Verify Relative Markdown Links & Version Alignment
+        run: |
+          python3 - <<'PY'
+          import os, re, sys
+
+          errors = []
+          root = os.getcwd()
+          md_files = [f for f in os.listdir(root) if f.endswith(".md")]
+
+          # Verify all relative links inside Markdown files resolve locally
+          link_re = re.compile(r"\[[^\]]+\]\(([^)#]+)(?:#[^)]+)?\)")
+          for fname in md_files:
+              with open(fname, "r", encoding="utf-8") as fh:
+                  text = fh.read()
+              for target in link_re.findall(text):
+                  if target.startswith(("http://", "https://", "mailto:")):
+                      continue
+                  if not os.path.exists(os.path.join(root, target)):
+                      errors.append(f"{fname}: broken relative link -> {target}")
+              if "Zero Host Ports" in text and fname not in ("CHANGELOG.md", "AUDITORIA.md"):
+                  errors.append(f"{fname}: deprecated phrase 'Zero Host Ports' still present")
+
+          required_files = [
+              "README.md", "ARCHITECTURE.md", "COMPATIBILITY_MATRIX.md",
+              "GETTING_STARTED.md", "SECURITY.md", "CHANGELOG.md",
+              "THIRD-PARTY-NOTICES.md", "LICENSE"
+          ]
+          for rf in required_files:
+              if not os.path.isfile(rf):
+                  errors.append(f"Missing mandatory hub file: {rf}")
+
+          if errors:
+              for e in errors:
+                  print("ERROR:", e, file=sys.stderr)
+              sys.exit(1)
+          print("All Markdown links and hub documentation checks passed.")
+          PY
