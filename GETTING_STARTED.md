@@ -7,9 +7,10 @@ flowchart TD
     S0["0. Host Baseline, init-core-networks.sh &amp; DOCKER-USER Firewall"] --> S1["1. stratum-core: dmz/ &amp; database/"]
     S1 --> TRACK{"Select Operational Track"}
     TRACK -->|"Single Organization"| U1["2a. stratum-core/gateway --profile unique-org"]
-    U1 --> U2["3a. Deploy Tier 3 apps (--profile unique-org or unique-org-dedicated)"]
+    U1 --> U1B["3a. stratum-core/applications --profile unique-org"]
+    U1B --> U2["4a. Deploy Tier 3 apps (--profile unique-org or unique-org-dedicated)"]
     U2 --> AUDIT["5. Run stratum doctor --live-probes &amp; verify-isolation.sh"]
-    TRACK -->|"Hosting Multiple Orgs"| M1["2b. Skip gateway/; provision orgs with stratum org create"]
+    TRACK -->|"Hosting Multiple Orgs"| M1["2b. Skip gateway/ &amp; applications/; provision orgs with stratum org create"]
     M1 --> M2["3b. Start stratum-org (--profile multi-org,cache,tunnel) &amp; route"]
     M2 --> M3["4b. Deploy Tier 3 apps (--profile multi-org or multi-org-dedicated)"]
     M3 --> AUDIT
@@ -71,7 +72,9 @@ docker network inspect stratum_dmz stratum_database_internal --format '{{.Name}}
 
 *(Skip `stratum-org` entirely when operating a single company on one host.)*
 
-### 3.1 Start `gateway/` under `--profile unique-org`
+### 3.1 Start `gateway/` and `applications/` under `--profile unique-org`
+
+Mandatory startup order: `DMZ` → `gateway` → `applications` → Tier 3 apps.
 
 ```bash
 cd /opt/stratum-core/gateway
@@ -82,6 +85,10 @@ docker compose --profile unique-org up -d
 
 # Recommended alternative for zero host port bindings (Cloudflare Access/WARP admin access):
 # docker compose -f docker-compose.yml -f docker-compose.tunnel-admin.yml --profile unique-org up -d
+
+cd /opt/stratum-core/applications
+cp .env.example .env && chmod 600 .env
+docker compose --profile unique-org up -d
 ```
 
 ### 3.2 Provision Scoped Database Credentials & Deploy App

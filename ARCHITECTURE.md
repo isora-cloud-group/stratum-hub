@@ -103,7 +103,7 @@ sequenceDiagram
 | **`stratum_gateway_internal`** | `stratum-core/gateway` (`unique-org`) | **`true`** | `"true"` | Dynamic | Strictly 2 members in `unique-org`: `stratum-gateway-cloudflared` and `stratum-gateway-npm`. |
 | **`stratum_dmz`** | `stratum-core/dmz` | **`true`** | `"true"` | `172.16.0.0/24` | `dmz-anchor`, `npm`, `stratum-apps-gatekeeper`, `nginx-database`, `nginx-org-boundary`. Zero workloads, zero `cloudflared`. |
 | **`stratum_database_internal`** | `stratum-core/database` | **`true`** | `"true"` | Dynamic | `postgres`, `mongodb`, init containers, `nginx-database`. Zero external egress. |
-| **`stratum_applications`** | `stratum-core/gateway` (`unique-org`) | **`true`** | `"true"` | `172.30.12.0/24` | `stratum-apps-gatekeeper` and web services of `unique-org*` apps (`app-<project>` alias). Zero DB/Valkey engines, zero `cloudflared`. |
+| **`stratum_applications`** | `stratum-core/applications` (`unique-org`) | **`true`** | `"true"` | `172.30.12.0/24` | `stratum-apps-gatekeeper` and web services of `unique-org*` apps (`app-<project>` alias). Zero DB/Valkey engines, zero `cloudflared`. |
 | **`stratum_<org>_ingress`** | `stratum-org` (`multi-org`) | **`true`** | `"true"` | `${TENANT_INGRESS_SUBNET}` | Exact 2 members per org: `cloudflared` and `nginx-org-boundary`. |
 | **`stratum_<org>_internal`** | `stratum-org` (`multi-org`) | **`true`** | `"true"` | Dynamic | `nginx-org-boundary`, org `valkey`, and org workloads. |
 | **`<app>_internal`** | Tier 3 Workload (`*-dedicated`, `standalone`) | **`true`** | `"true"` | Dynamic | App web/workers/cron/push and dedicated `postgres` / `mongo` / `valkey` engines. |
