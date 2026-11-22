@@ -1,168 +1,170 @@
-# Deployment and Operations Guide: Stratum Platform
+# Deployment and Operations Guide: Stratum v3.0.0
 
-> Step-by-step procedure for deploying and operating the **Stratum Sovereign Multi-Tenant** architecture on bare-metal Linux servers or dedicated instances.
+> Verified step-by-step runbook for deploying **Stratum Sovereign Architecture** in **Mono-Organization (`unique-org` / `unique-org-dedicated`)** or **Multi-Organization (`multi-org` / `multi-org-dedicated`)** modes on Linux hosts.
 
 ```mermaid
 flowchart TD
-    F1["1. Host Requirements<br/>64-bit Linux & Docker Engine"] --> F2["2. Stratum Core<br/>DMZ Subnet & L4 Proxy"]
-    F2 --> F3["3. Stratum CLI<br/>Native Control Plane"]
-    F3 --> F4["4. Stratum Org<br/>Tenant Island & Local Redis"]
-    F4 --> F5["5. Tier 3 Workloads<br/>Applications & Health Audit"]
+    S0["0. Host Baseline, init-core-networks.sh &amp; DOCKER-USER Firewall"] --> S1["1. stratum-core: dmz/ &amp; database/"]
+    S1 --> TRACK{"Select Operational Track"}
+    TRACK -->|"Single Organization"| U1["2a. stratum-core/gateway --profile unique-org"]
+    U1 --> U2["3a. Deploy Tier 3 apps (--profile unique-org or unique-org-dedicated)"]
+    U2 --> AUDIT["5. Run stratum doctor --live-probes &amp; verify-isolation.sh"]
+    TRACK -->|"Hosting Multiple Orgs"| M1["2b. Skip gateway/; provision orgs with stratum org create"]
+    M1 --> M2["3b. Start stratum-org (--profile multi-org,cache,tunnel) &amp; route"]
+    M2 --> M3["4b. Deploy Tier 3 apps (--profile multi-org or multi-org-dedicated)"]
+    M3 --> AUDIT
 ```
-
-Quick navigation by stage:
-* [1. Host Server Prerequisites](#1-host-server-prerequisites)
-* [2. Phase 1: Base Platform Deployment (Stratum Core)](#2-phase-1-base-platform-deployment-stratum-core)
-* [3. Phase 2: Control Plane Configuration (Stratum CLI)](#3-phase-2-control-plane-configuration-stratum-cli)
-* [4. Phase 3: Tenant Island Provisioning (Stratum Org)](#4-phase-3-tenant-island-provisioning-stratum-org)
-* [5. Phase 4: Workload Deployment (Tier 3 Workloads)](#5-phase-4-workload-deployment-tier-3-workloads)
-* [6. Phase 5: Isolation Verification and Audit](#6-phase-5-isolation-verification-and-audit)
 
 ---
 
 ## 1. Host Server Prerequisites
 
-Before initiating deployment, verify that the host server satisfies the minimum baseline:
-
-* **Operating System:** 64-bit Linux distribution (Debian 12+, Ubuntu 22.04 LTS / 24.04 LTS, Rocky Linux 9+).
+* **Operating System:** 64-bit Linux (Debian 12+, Ubuntu 22.04/24.04 LTS, Rocky Linux 9+).
 * **Container Engine:** Docker Engine 24.0+ and Docker Compose Plugin v2.20+.
-* **Runtime Environment:** Python 3.10+ (required exclusively for executing `stratum-cli`).
-* **Kernel & Networking:** Linux cgroups v2 support, active `bridge` module, and `net.ipv4.ip_forward=1` enabled.
-* **Security Invariant:** Zero services listening on public ports 80, 443, or database ports bound to physical host interfaces (`0.0.0.0`).
+* **Host Kernel & Firewall:** Linux cgroups v2, `iptables`/`ip6tables` (`DOCKER-USER`), `net.ipv4.ip_forward=1`.
+* **Python Runtime:** Python 3.10+ (for `stratum-cli`, zero pip dependencies).
+* **Zero Public Ports Invariant (`ADR-0007`):** Zero ports exposed on `0.0.0.0`.
 
 ---
 
-## 2. Phase 1: Base Platform Deployment (Stratum Core)
+## 2. Phase 1: Core Infrastructure (`stratum-core` + `stratum-cli`)
 
-Perimeter ingress infrastructure and the central persistence cluster reside in the [`stratum-core`](https://github.com/isora-cloud-group/stratum-core) repository.
+### 2.1 Clone Core & CLI
 
-### 2.1. Repository Clone and Directory Layout
 ```bash
 git clone https://github.com/isora-cloud-group/stratum-core.git /opt/stratum-core
-cd /opt/stratum-core
+git clone https://github.com/isora-cloud-group/stratum-cli.git /opt/stratum-cli
+cd /opt/stratum-cli && chmod +x install.sh && sudo ./install.sh
 ```
 
-### 2.2. Initialize DMZ Subnet and Sentinel Anchor
-The `stratum_dmz` network serves as the intermediary channel between external ingress gateways and tenant front routers.
+### 2.2 Provision Kernel Networks & `DOCKER-USER` Firewall
+
+```bash
+cd /opt/stratum-core
+cp dmz/.env.example dmz/.env && chmod 600 dmz/.env
+./scripts/init-core-networks.sh                 # Creates stratum_egress (enable_icc=false)
+sudo ./scripts/stratum-firewall.sh apply         # Restricts egress to Cloudflare 7844; blocks private/host IPs
+sudo ./scripts/stratum-firewall.sh install-systemd
+```
+
+### 2.3 Deploy Blind DMZ & Persistence Tier
+
 ```bash
 cd /opt/stratum-core/dmz
 docker compose up -d
-```
-Verify that the `stratum-dmz-anchor` container is running under unprivileged user `nobody` (UID 65534):
-```bash
-docker compose ps
-```
 
-### 2.3. Initialize Persistence Cluster and L4 Proxy
-The persistence subsystem (`database/`) deploys PostgreSQL 16 and MongoDB 7.0 on the blind network `stratum_database_internal`, exposing virtual stream ports exclusively to the DMZ via the Nginx L4 proxy.
-```bash
 cd /opt/stratum-core/database
-cp .env.example .env
-# Configure master credentials and administrative environment variables
+cp .env.example .env && chmod 600 .env
+# Generate strong POSTGRES_PASSWORD and MONGO_ROOT_PASSWORD in .env
 docker compose up -d
 ```
 
-Verify that the persistence network is configured as strictly blind (`internal: true`):
+Verify internal isolation:
 ```bash
-docker network inspect stratum_database_internal --format '{{.Internal}}'
-# Expected output: true
+docker network inspect stratum_dmz stratum_database_internal --format '{{.Name}}: {{.Internal}}'
+# Expected: true for both networks
 ```
 
 ---
 
-## 3. Phase 2: Control Plane Configuration (Stratum CLI)
+## 3. Track A: Mono-Organization (`unique-org` / `unique-org-dedicated`)
 
-[`stratum-cli`](https://github.com/isora-cloud-group/stratum-cli) requires zero third-party dependencies; it operates natively using the Python standard library.
+*(Skip `stratum-org` entirely when operating a single company on one host.)*
 
-### 3.1. Local Installation
+### 3.1 Start `gateway/` under `--profile unique-org`
+
 ```bash
-git clone https://github.com/isora-cloud-group/stratum-cli.git /opt/stratum-cli
-cd /opt/stratum-cli
-chmod +x install.sh
-sudo ./install.sh
+cd /opt/stratum-core/gateway
+cp .env.example .env && chmod 600 .env
+# Populate CF_TUNNEL_TOKEN and choose NPM_ADMIN_BIND:
+#   - 127.0.0.1 (SSH port-forward), or Tailscale CGNAT (100.64.x.y)
+docker compose --profile unique-org up -d
+
+# Recommended alternative for zero host port bindings (Cloudflare Access/WARP admin access):
+# docker compose -f docker-compose.yml -f docker-compose.tunnel-admin.yml --profile unique-org up -d
 ```
 
-### 3.2. Diagnostic Health Check (`stratum doctor`)
-Execute system diagnostics to verify daemons, subnets, and security invariants:
+### 3.2 Provision Scoped Database Credentials & Deploy App
+
 ```bash
-stratum doctor
+# Creates isolated database `corp_api` and least-privilege role `corp_api` (scram-sha-256)
+stratum db create corp api -e postgres
+
+git clone https://github.com/isora-cloud-group/stratum-python.git /opt/workloads/corp-api
+cd /opt/workloads/corp-api
+cp .env.example .env && chmod 600 .env
+# Set APP_PROJECT=api, DB_HOST=stratum-database-nginx, DB_NAME=corp_api, DB_USER=corp_api, DB_PASSWORD=<generated>
+docker compose --profile unique-org up -d --build
+```
+
+For high-risk or cache-dependent apps (`stratum-nextcloud`, `overleaf-stratum`, or isolated databases/Valkey):
+```bash
+docker compose --profile unique-org-dedicated up -d --build
+```
+
+### 3.3 Configure NPM Proxy Host (`unique-org`)
+
+Generate the exact headers required by `stratum-apps-gatekeeper`:
+```bash
+stratum route unique-org api --port 8000 --domain api.corp.example --check
+```
+In NPM (`http://127.0.0.1:81` via SSH/Tailscale or WARP), point `api.corp.example` to `http://stratum-apps-gatekeeper:8080` and add under **Advanced**:
+```nginx
+proxy_set_header X-Stratum-Upstream "app-api";
+proxy_set_header X-Stratum-Port "8000";
 ```
 
 ---
 
-## 4. Phase 3: Tenant Island Provisioning (Stratum Org)
+## 4. Track B: Multi-Organization (`multi-org` / `multi-org-dedicated`)
 
-Each tenant organization operates within a dedicated sovereign perimeter provisioned by [`stratum-org`](https://github.com/isora-cloud-group/stratum-org).
+*(Multi-Org hosting skips `stratum-core/gateway` shared NPM; each organization operates its own sovereign `cloudflared` tunnel directly inside `stratum_<org>_ingress`.)*
 
-### 4.1. Provision Tenant via CLI
-To provision a tenant identified as `enterprise-alpha`:
+### 4.1 Provision Tenant Organization & Island
+
 ```bash
-stratum org create enterprise-alpha
+stratum org create enterprise-alpha --org-dir /opt/orgs/enterprise-alpha/stratum-org
+# Configure CF_TUNNEL_TOKEN and unique TENANT_INGRESS_SUBNET in .env (chmod 600)
+cd /opt/orgs/enterprise-alpha/stratum-org
+docker compose --profile multi-org --profile cache --profile tunnel up -d
 ```
-This automated command performs:
-1. Identifier format validation against the deterministic pattern `^[a-z0-9]+(?:-[a-z0-9]+)*$`.
-2. Creation of the private tenant bridge network `stratum_enterprise-alpha_internal` (`internal: true`).
-3. Internal certificate generation and Nginx configuration with split-horizon routing.
-4. Cryptographic secret generation using the HMAC-SHA512 physical entropy sponge.
-5. Deployment of the dedicated local Redis 7 container and dual-homed front router.
 
-### 4.2. Provision Tenant Database Schemas
+### 4.2 Provision Scoped Database & Route
+
 ```bash
-stratum db create enterprise-alpha --type postgres
+stratum db create enterprise-alpha api -e postgres
+stratum route add enterprise-alpha api \
+  -d api.alpha.example \
+  -t app-multi-org:8000 \
+  --org-dir /opt/orgs/enterprise-alpha/stratum-org
 ```
-This command initializes the restricted schema and user on central PostgreSQL, granting access exclusively to `db_enterprise_alpha` under least privilege.
+*(For Nextcloud `notify_push`, add `--push-target push:7867`.)*
+
+### 4.3 Deploy Tier 3 Workload
+
+```bash
+git clone https://github.com/isora-cloud-group/stratum-python.git /opt/orgs/enterprise-alpha/api
+cd /opt/orgs/enterprise-alpha/api
+cp .env.example .env && chmod 600 .env
+# Set TENANT_ORG=enterprise-alpha, TENANT_NETWORK=stratum_enterprise-alpha_internal, CACHE_HOST=valkey
+docker compose --profile multi-org up -d --build
+```
+*(Or use `--profile multi-org-dedicated` to isolate dedicated PostgreSQL/MongoDB and Valkey 8.1 inside `<app>_internal`.)*
 
 ---
 
-## 5. Phase 4: Workload Deployment (Tier 3 Workloads)
+## 5. Isolation Verification, Rotation, and Erasure
 
-Tenant workloads deploy using official boilerplate repositories corresponding to the required runtime.
-
-### 5.1. Example: Python Backend Deployment (FastAPI)
 ```bash
-git clone https://github.com/isora-cloud-group/stratum-python.git /opt/workloads/enterprise-alpha-api
-cd /opt/workloads/enterprise-alpha-api
-cp .env.example .env
+# 1. Full platform diagnostic & live DNS/gatekeeper probe
+stratum doctor --live-probes
+/opt/stratum-core/scripts/verify-isolation.sh --mode unique-org --app-container <app-container>
+
+# 2. Verify zero public ports on 0.0.0.0
+ss -tulpn | grep -E '0\.0\.0\.0|:::'
+
+# 3. Password rotation & GDPR Art. 17 dry-run / erasure
+stratum db rotate-password enterprise-alpha api -e postgres --dry-run
+stratum db drop enterprise-alpha api -e postgres --dry-run
+stratum org delete enterprise-alpha --org-dir /opt/orgs/enterprise-alpha/stratum-org --dry-run
 ```
-
-Configure `.env` binding the workload to the tenant island:
-```env
-TENANT_ORG=enterprise-alpha
-APP_PORT=8000
-DB_HOST=stratum-database-nginx
-DB_PORT=5432
-DB_NAME=db_enterprise_alpha
-DB_USER=usr_enterprise_alpha
-DB_PASSWORD=<cli_generated_secret>
-REDIS_HOST=redis
-REDIS_PORT=6379
-```
-
-Start the workload:
-```bash
-docker compose up -d --build
-```
-
----
-
-## 6. Phase 5: Isolation Verification and Audit
-
-Validate that network isolation invariants hold across all perimeters:
-
-1. **Verify Database Internet Isolation (Must Fail):**
-   ```bash
-   docker exec -it stratum-database-core-postgres ping -c 2 1.1.1.1 || echo "Isolation verified: Blind network without internet egress"
-   ```
-
-2. **Verify Inter-Tenant Confinement (Must Fail):**
-   Attempt connection from `enterprise-alpha` workload to `enterprise-beta` network:
-   ```bash
-   docker exec -it stratum-enterprise-alpha-api ping -c 2 stratum-org-enterprise-beta-nginx || echo "Isolation verified: Neighboring tenant unreachable"
-   ```
-
-3. **Verify Host Port Bindings:**
-   Confirm zero listening application ports on the host physical interfaces:
-   ```bash
-   sudo ss -tulpn | grep -E ':(5432|27017|6379|8000|8080)'
-   # Expected output: completely empty
-   ```
