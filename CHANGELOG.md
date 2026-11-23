@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [3.1.0] - 2026-11-22
+
+### Added
+- **Universal Organization Island Topology & Central NPM Multiplexer (`ADR-0006`):** Retired separate single-org (`unique-org*`, `applications/`, `stratum-apps-gatekeeper`, `stratum_applications`, `gateway_internal`) and `standalone` scenarios in favor of one universal pattern for both single- and multi-org hosts: isolated per-org `stratum-org/tunnel/` (`cloudflared` on `stratum_tunnel`), `/28` org ingress bays (`stratum_<org>_ingress`), Central NPM (`10.201.0.10`) merged via `COMPOSE_FILE=docker-compose.yml:docker-compose.bays.yml`, and dual-homed per-org routers (`nginx-org-boundary`).
+- **Deterministic Plane & `/28` Daemon Pool (`ADR-0008`):** Fixed core infrastructure subnets inside `10.201.0.0/16` (`stratum_dmz` `10.201.0.0/26` with `ip_range: 10.201.0.32/27`, `stratum_tunnel` `10.201.0.64/26`, `stratum_outbound` `10.201.0.128/26`, `stratum_database_internal` `10.201.0.192/28`, `stratum_npm_admin_local` `10.201.0.208/28`) paired with `/etc/docker/daemon.json` (`default-address-pools`: `10.200.0.0/16`, `size: 28`, `live-restore: true`).
+- **Three Explicit Workload Modes (`delegated`, `isolated`, `test`):** Replaced legacy 5-scenario profiles with three clean modes across Tier 3 workloads (plus `*-worker` and web-only `docker-compose.outbound.yml`), while enforcing strictly `isolated` and `test` for `stratum-nextcloud` (`v3.1.0`) and `stratum-overleaf` (`v3.2.0`).
+- **Valkey 8.1 Multi-User ACL Hardening & Suite Validators:** Upgraded Valkey ACLs to `user default off`, `user healthcheck on ><pw> -@all +ping` (strict left-to-right rule order), and per-service prefix ACLs (`~<org>_<svc>:* &<org>_<svc>:*`); added L4 `deny ${NPM_DMZ_IP};` in `database/nginx/nginx.conf.template`, 1:1 `.env.example` <-> Compose parity enforcement in `stratum-core/tests/validate_specs.py`, and pre-install host route checks + bay reconciliation in `stratum-cli v3.1.0`.
+
+### Changed
+- **Audit Report Governance & Pointer Rules:** Gitignored `AUDITORIA*.md` / `AUDIT*.md` suite-wide (consolidating `stratum-overleaf`'s controls into `CHANGELOG.md`/`SECURITY.md`), adopted full `CLAUDE.md` + short pointer `.cursorrules`, aligned hub badges/tables/diagrams/guides (`README.md`, `ARCHITECTURE.md`, `COMPATIBILITY_MATRIX.md`, `GETTING_STARTED.md`, `SECURITY.md`, `THIRD-PARTY-NOTICES.md`) with verified `v3.1.0` suite contracts (`stratum-overleaf` `v3.2.0`), and clarified Linux host kernel verification scope per `ADR-0008`.
+
 ## [3.0.0] - 2026-11-22
 
 ### Added

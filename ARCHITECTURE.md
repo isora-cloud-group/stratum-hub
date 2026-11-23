@@ -1,147 +1,117 @@
-# Stratum Sovereign Architecture Specification
+# Stratum Sovereign Architecture Specification (`v3.1.0`)
 
 > **Official Technical Specification and Architectural Reference**  
-> *Version 3.0.0 — Isora Cloud Group (ICG)*  
+> *Version 3.1.0 — Isora Cloud Group (ICG)*  
 > *Architect & Copyright Holder: Sandra Gabriela Puerto Torres (SGPT) ([GitHub: @sandra-puerto](https://github.com/sandra-puerto) · [LinkedIn](https://www.linkedin.com/in/sandra-puerto/)) — Unpublished Scientific and Technical Work registered under Law 23 of 1982 and Andean Decision 351 (DNDA Colombia)*
 
 ---
 
 ## 1. Network Topologies and Kernel Isolation Boundaries
 
-All network isolation in Stratum is enforced at the Linux kernel level using **Docker network namespaces (`internal: true`, `enable_icc: "false"`)** and **netfilter `DOCKER-USER` firewall chains** (`scripts/stratum-firewall.sh`). Stratum never describes this separation as physical hardware isolation.
+All network isolation in Stratum is enforced using **Docker Linux kernel network namespaces (`internal: true`, `enable_icc: "false"`)** and **netfilter `DOCKER-USER` firewall chains** (`stratum-core/scripts/stratum-firewall.sh`). Stratum never characterizes container networking as hardware or physical isolation.
 
-Every internal bridge network declares `internal: true` **strictly in the Compose project that creates it**. Consuming application descriptors declare only `external: true` and `name:` (combining `external: true` and `internal: true` is prohibited across all repositories).
+Every internal bridge declares `internal: true` **strictly in the Compose project that creates it**. Consumer descriptors declare only `external: true` and `name:` (combining `external: true` and `internal: true` in one network block is forbidden).
 
-### 1.1 Mono-Organization Topology (`unique-org` and `unique-org-dedicated`)
+### 1.1 Universal Topology (1 or N Organizations — Per-Org Bays + Central NPM)
 
-```mermaid
-flowchart TD
-    CF_EDGE["Cloudflare Edge<br/>(7844 TCP/UDP)"]
-    ADMIN["Operator<br/>(127.0.0.1 / Tailscale 100.64.0.0/10 / WARP)"]
-    EGRESS["stratum_egress (NAT, enable_icc=false, 172.30.10.0/24)<br/>Cardinality: 1 cloudflared container"]
-    CF["stratum-gateway-cloudflared (UID 65532, read_only)"]
-    GW_NET["stratum_gateway_internal (internal: true)<br/>Cardinality: 2 (cloudflared + NPM)"]
-    NPM["stratum-gateway-npm<br/>(http_top.conf strips external routing headers)"]
-    DMZ_NET["stratum_dmz (internal: true, 172.16.0.0/24)<br/>Anchor (UID 65534) + NPM + Gatekeeper + L4 Proxy"]
-    GK["stratum-apps-gatekeeper (UID 101, read_only)<br/>:8080 allow DMZ + whitelist ^app-[a-z0-9-]+$<br/>:5432,:27017 static L4 -> stratum-database-core"]
-    APPS_NET["stratum_applications (internal: true, 172.30.12.0/24)"]
-    APP_STD["App Web (unique-org)<br/>alias: app-&lt;project&gt;"]
-    APP_DED["App Web (unique-org-dedicated)<br/>alias: app-&lt;project&gt;"]
-    APP_PRIV["&lt;app&gt;_internal (internal: true)<br/>Private Postgres / Mongo / Valkey 8.1 ACL"]
-    DB_NGINX["stratum-database-nginx<br/>(DMZ alias: stratum-database-core)"]
-    BLIND["stratum_database_internal (internal: true)<br/>Postgres 16 (scram-sha-256) + Mongo 8.0 (rs0)"]
-    OUT["stratum_outbound (Optional, off by default)<br/>enable_icc=false, DOCKER-USER 80/443 only"]
-
-    CF_EDGE <--> EGRESS <--> CF --> GW_NET --> NPM --> DMZ_NET --> GK --> APPS_NET
-    ADMIN -.-> NPM
-    APPS_NET --> APP_STD
-    APPS_NET --> APP_DED --> APP_PRIV
-    APP_STD -->|":5432 / :27017"| GK --> DMZ_NET --> DB_NGINX --> BLIND
-    APP_STD -.->|"Only if --outbound"| OUT
-```
-
-### 1.2 Multi-Organization Topology (`multi-org` and `multi-org-dedicated`)
+Single-organization and multi-organization deployments follow the identical architecture (`ADR-0006`): each organization operates a decoupled `stratum-org/tunnel/` project and a `stratum-org` router/cache island connected to Central NPM via a dedicated `/28` bay (`stratum_<org>_ingress`, `stratum.role=bay`).
 
 ```mermaid
 flowchart TD
-    CF_EDGE["Cloudflare Edge (Independent Tenant Accounts)"]
-    EGRESS["stratum_egress (NAT, enable_icc=false)<br/>Isolated cloudflared containers per organization"]
+    CF_EDGE["Cloudflare Edge (7844 TCP/UDP Outbound Only)"]
+    ADMIN["Operator (127.0.0.1 / Tailscale 100.64.0.0/10)"]
+    TUN["stratum_tunnel (10.201.0.64/26, enable_icc=false)<br/>DOCKER-USER: 7844 TCP/UDP + DNS only"]
+    CF_ORG["stratum-org/tunnel/: cloudflared (UID 65532, read_only)"]
+    BAY["stratum_&lt;org&gt;_ingress (/28 10.200.0.0/16 pool, internal:true)<br/>2 members only: cloudflared + Central NPM"]
+    NPM["Central NPM: stratum-gateway-npm (NPM_DMZ_IP=10.201.0.10)<br/>gateway/ COMPOSE_FILE=docker-compose.yml:docker-compose.bays.yml"]
+    ADM_NET["stratum_npm_admin_local (10.201.0.208/28)<br/>enable_icc=false | enable_ip_masquerade=false (:81)"]
+    DMZ["stratum_dmz (10.201.0.0/26, internal:true, ip_range: 10.201.0.32/27)"]
+    RTR["nginx-org-boundary (allow 10.201.0.10; deny all on :80)<br/>L4 stream forwarder on ROUTER_ORG_IP (:5432 / :27017)"]
+    ORG_INT["stratum_&lt;org&gt;_internal (/28 10.200.0.0/16 pool, internal:true)"]
+    VK_ORG["stratum-org-&lt;org&gt;-valkey (Valkey 8.1 ACL, 999:1000, read_only)"]
+    APP_DEL["delegated App (shared org DB/Valkey prefix)"]
+    APP_ISO["isolated Web Only (dual-homed org + app_internal)"]
+    APP_PRIV["&lt;app&gt;_internal (/28 internal:true)<br/>Private Postgres / Mongo / Valkey 8.1"]
+    DB_L4["stratum-database-nginx (DMZ alias: stratum-database-core)<br/>L4 stream{} enforces deny 10.201.0.10"]
+    DB_BLIND["stratum_database_internal (10.201.0.192/28, internal:true)<br/>Postgres 16 (scram-sha-256) + MongoDB 8.0 (rs0)"]
+    OUT["stratum_outbound (10.201.0.128/26, enable_icc=false)<br/>Optional Web-Only Egress (--with-outbound)"]
 
-    subgraph TenantOrg ["stratum-org Island (--profile multi-org,cache,tunnel)"]
-        CF_ORG["stratum-tunnel-&lt;org&gt; (UID 65532)"]
-        ING_ORG["stratum_&lt;org&gt;_ingress (internal: true)<br/>Exact 2 members: cloudflared + nginx-org-boundary"]
-        RTR["stratum-org-&lt;org&gt;-nginx<br/>(HTTP allow TENANT_INGRESS_SUBNET; L4 stream egress)"]
-        INT_ORG["stratum_&lt;org&gt;_internal (internal: true)"]
-        VK_ORG["stratum-org-&lt;org&gt;-valkey<br/>(Valkey 8.1 ACL, UID 999, read_only)"]
-        W_STD["Tier 3 App (multi-org)"]
-        W_DED["Tier 3 Web (multi-org-dedicated)"]
-        APP_PRIV["&lt;app&gt;_internal (internal: true)<br/>Dedicated DB + Valkey 8.1"]
-
-        CF_ORG --> ING_ORG --> RTR --> INT_ORG
-        INT_ORG --> VK_ORG
-        INT_ORG --> W_STD
-        INT_ORG --> W_DED --> APP_PRIV
-    end
-
-    DMZ["stratum_dmz (internal: true)"]
-    DB_NGINX["stratum-database-nginx (alias: stratum-database-core)"]
-    BLIND["stratum_database_internal (internal: true)<br/>Postgres 16 + Mongo 8.0"]
-
-    CF_EDGE <--> EGRESS <--> CF_ORG
-    RTR -.->|"Split-Horizon L4 :5432 / :27017"| DMZ --> DB_NGINX --> BLIND
+    CF_EDGE <--> TUN <--> CF_ORG --> BAY --> NPM
+    ADMIN -.-> ADM_NET --- NPM
+    NPM -->|"L7 HTTP/WS"| DMZ --> RTR --> ORG_INT
+    ORG_INT --> VK_ORG
+    ORG_INT --> APP_DEL
+    ORG_INT --> APP_ISO --> APP_PRIV
+    RTR -.->|"L4 :5432/:27017"| DMZ --> DB_L4 --> DB_BLIND
+    APP_DEL -.-> OUT
+    APP_ISO -.-> OUT
 ```
 
-### 1.3 Persistence Packet Sequence (`unique-org` Gatekeeper Chaining)
+### 1.2 Ingress & Persistence Packet Sequence (`delegated` Mode)
 
 ```mermaid
 sequenceDiagram
-    participant W as Tier 3 App (stratum_applications)
-    participant DNS as Docker DNS (127.0.0.11)
-    participant GK as stratum-apps-gatekeeper (Dual-Homed L4)
-    participant DMZ as stratum_dmz (internal: true)
-    participant CORE as stratum-database-nginx (stratum-database-core)
-    participant DB as PostgreSQL 16 / MongoDB 8.0 (blind)
+    autonumber
+    participant CF as cloudflared (stratum-org/tunnel)
+    participant Bay as stratum_<org>_ingress (/28 bay)
+    participant NPM as stratum-gateway-npm (10.201.0.10)
+    participant OrgR as nginx-org-boundary (ROUTER_DMZ_IP:80)
+    participant App as App Workload (delegated)
+    participant CoreL4 as stratum-database-nginx (stratum-database-core)
+    participant DB as PostgreSQL 16 / MongoDB 8.0
 
-    W->>DNS: Resolve 'stratum-database-nginx'
-    DNS-->>W: Return IP of stratum-apps-gatekeeper on stratum_applications
-    W->>GK: TCP SYN :5432 (or :27017)
-    GK->>DMZ: Forward raw TCP stream to stratum-database-core:5432
-    DMZ->>CORE: Deliver stream to stratum-database-nginx
-    CORE->>DB: Final TCP connection over stratum_database_internal
-    DB-->>CORE: Wire response
-    CORE-->>GK: Wire response
-    GK-->>W: Established session (dedicated <org>_<service> role)
+    CF->>Bay: Tunnel HTTP frame to Central NPM bay interface
+    Bay->>NPM: Multiplex host & TLS termination headers
+    NPM->>OrgR: Proxy over stratum_dmz (:80 allows NPM_DMZ_IP only)
+    OrgR->>App: Proxy HTTP/WS over stratum_<org>_internal (/28 internal:true)
+    opt Persistence Query (delegated)
+        App->>OrgR: Connect to ROUTER_ORG_IP:5432 or :27017
+        OrgR->>CoreL4: Forward raw TCP stream over stratum_dmz
+        Note over CoreL4: stream{} executes deny 10.201.0.10 (blocks NPM)
+        CoreL4->>DB: Forward over stratum_database_internal
+        DB-->>CoreL4: Response (<org>_<service> role)
+        CoreL4-->>OrgR: Stream response
+        OrgR-->>App: Stream response
+    end
 ```
 
 ---
 
-## 2. Formal Subnet, Firewall, and Ownership Specification
+## 2. Deterministic Fixed Plane (`10.201.0.0/16`) & `/28` Daemon Pool (`10.200.0.0/16`, `ADR-0008`)
 
-| Network Name | Owner (Declares Driver) | `internal` | `enable_icc` | IPAM Subnet | Permitted Members |
+Every fixed address range is configurable via `.env`. Before deploying on Linux hosts, verify with `ip route show` and `stratum doctor` that host VPC/LAN routes do not collide with `10.200.0.0/16` or `10.201.0.0/16`. Configure `/etc/docker/daemon.json` with `default-address-pools` (`base: "10.200.0.0/16"`, `size: 28`, `live-restore: true`).
+
+| Network Name | Creator / Owner | `internal` | `enable_icc` | IPv4 Allocation | Permitted Members & Rules |
 | :--- | :--- | :---: | :---: | :--- | :--- |
-| **`stratum_egress`** | `stratum-core/scripts/init-core-networks.sh` | `false` | `"false"` | `172.30.10.0/24` | `cloudflared` containers only (exact cardinality `1` in `unique-org`). `DOCKER-USER` allows only `7844/udp,tcp` to Cloudflare + authorized DNS; drops private/CGNAT/metadata/host-local traffic. |
-| **`stratum_gateway_internal`** | `stratum-core/gateway` (`unique-org`) | **`true`** | `"true"` | Dynamic | Strictly 2 members in `unique-org`: `stratum-gateway-cloudflared` and `stratum-gateway-npm`. |
-| **`stratum_dmz`** | `stratum-core/dmz` | **`true`** | `"true"` | `172.16.0.0/24` | `dmz-anchor`, `npm`, `stratum-apps-gatekeeper`, `nginx-database`, `nginx-org-boundary`. Zero workloads, zero `cloudflared`. |
-| **`stratum_database_internal`** | `stratum-core/database` | **`true`** | `"true"` | Dynamic | `postgres`, `mongodb`, init containers, `nginx-database`. Zero external egress. |
-| **`stratum_applications`** | `stratum-core/applications` (`unique-org`) | **`true`** | `"true"` | `172.30.12.0/24` | `stratum-apps-gatekeeper` and web services of `unique-org*` apps (`app-<project>` alias). Zero DB/Valkey engines, zero `cloudflared`. |
-| **`stratum_<org>_ingress`** | `stratum-org` (`multi-org`) | **`true`** | `"true"` | `${TENANT_INGRESS_SUBNET}` | Exact 2 members per org: `cloudflared` and `nginx-org-boundary`. |
-| **`stratum_<org>_internal`** | `stratum-org` (`multi-org`) | **`true`** | `"true"` | Dynamic | `nginx-org-boundary`, org `valkey`, and org workloads. |
-| **`<app>_internal`** | Tier 3 Workload (`*-dedicated`, `standalone`) | **`true`** | `"true"` | Dynamic | App web/workers/cron/push and dedicated `postgres` / `mongo` / `valkey` engines. |
-| **`stratum_outbound`** | `stratum-core/scripts/init-core-networks.sh --with-outbound` | `false` | `"false"` | `172.30.20.0/24` | Disabled by default. Explicitly approved web services only. Never engines, never `cloudflared`. `DOCKER-USER`: `80/443` TCP (+ `587/465` only if enabled). |
-| **`stratum_<app>_standalone_local`** | Tier 3 Workload (`standalone` only) | `false` | `"false"` | Dynamic | Standalone web container only, so Docker Engine 29.x publishes `127.0.0.1:<port>` locally while engines stay confined in `<app>_internal`. |
+| **`stratum_dmz`** | `stratum-core/dmz` | **`true`** | `"true"` | `10.201.0.0/26` (`ip_range: 10.201.0.32/27`) | `stratum-dmz-anchor`, `stratum-gateway-npm` (`10.201.0.10`), `nginx-database`, `nginx-org-boundary`. Static IPs `< .32`; zero workloads or tunnels. |
+| **`stratum_tunnel`** | `stratum-core/scripts/init-core-networks.sh` | `false` | `"false"` | `10.201.0.64/26` | `stratum-org/tunnel/` `cloudflared` containers only. `DOCKER-USER` chain `STRATUM-TUNNEL`: Cloudflare `7844/udp,tcp` + DNS only. |
+| **`stratum_outbound`** | `stratum-core/scripts/init-core-networks.sh --with-outbound` | `false` | `"false"` | `10.201.0.128/26` | Disabled by default. Web workloads opted into `docker-compose.outbound.yml` only (`DOCKER-USER`: `80/443`, optional SMTP). Never engines or tunnels. |
+| **`stratum_database_internal`** | `stratum-core/database` | **`true`** | `"true"` | `10.201.0.192/28` | `postgres`, `mongodb`, `mongodb-init-replicaset`, `nginx-database`. L4 `stream {}` denies `${NPM_DMZ_IP}`. |
+| **`stratum_npm_admin_local`** | `stratum-core/gateway` | `false` | `"false"` | `10.201.0.208/28` | `stratum-gateway-npm` only (`enable_ip_masquerade: "false"`, `STRATUM-NPM-ADMIN` `DROP` outbound) for loopback / Tailscale `:81` binding alongside `internal: true` bridges. |
+| **`stratum_<org>_ingress`** | `stratum-org/tunnel` (`stratum.role=bay`) | **`true`** | `"true"` | Dynamic `/28` (`10.200.0.0/16`) | Exact 2 members per org: org `cloudflared` and `stratum-gateway-npm` (persisted in `gateway/docker-compose.bays.yml`). |
+| **`stratum_<org>_internal`** | `stratum-org` | **`true`** | `"true"` | Dynamic `/28` (`10.200.0.0/16`) | `nginx-org-boundary`, org `valkey`, and `delegated`/`isolated` app web interfaces. |
+| **`<app>_internal`** | Tier 3 Workload (`isolated` / `test`) | **`true`** | `"true"` | Dynamic `/28` (`10.200.0.0/16`) | Web, workers/cron/push, and dedicated `postgres` / `mongo` / `valkey` engines. |
+| **`stratum_<app>_test_local`** | Tier 3 Workload (`test` only) | `false` | `"false"` | Dynamic `/28` (`10.200.0.0/16`) | `*-test` web service only for loopback `127.0.0.1:<port>` exposure. |
 
 ---
 
-## 3. Core Engineering Mechanisms
+## 3. Core Engineering & Verification Mechanisms
 
-### 3.1 Automated MongoDB Replica Set Reconfiguration
-When MongoDB 8.0 operates inside `internal: true` persistence or private workload subnets, `mongodb-init-replicaset` (running under `read_only: true` with `HOME=/tmp`) initializes `rs0`:
-- **Central (`stratum-core/database`):** announces `host: "stratum-database-nginx:27017"`. In `unique-org`, `stratum-apps-gatekeeper` advertises the `stratum-database-nginx` alias inside `stratum_applications` so drivers transparently chain L4 connections without exposing MongoDB directly.
-- **Dedicated / Standalone (`*-dedicated`, `standalone`):** announces `host: "mongo:27017"` inside `<app>_internal` (`internal: true`) using keyfile auth and least-privilege `readWrite` app credentials delivered via `stdin`.
+### 3.1 Central NPM Bay Reconciliation (`COMPOSE_FILE` Override)
+Docker Compose `include:` directives cannot attach new networks to a service defined in another file. Therefore `stratum-core/gateway/.env` sets `COMPOSE_FILE=docker-compose.yml:docker-compose.bays.yml`. Whenever `stratum org create` or `stratum org delete` runs, `stratum-cli` updates `gateway/docker-compose.bays.yml` and runs live `docker network connect`/`disconnect` on `stratum-gateway-npm` so bay attachments survive both recreation and runtime changes (`stratum doctor --reconcile` verifies 2-member bay parity).
 
-### 3.2 Entropy Harvester & Secret Generation (`entropy.py`)
-`stratum-cli` generates database passwords and Valkey secrets using `hmac.new(..., digestmod=hashlib.sha512)` mixing four **implemented** software/OS entropy inputs:
-1. OS kernel CSPRNG (`os.urandom(64)`).
-2. High-resolution CPU clock delta micro-jitter (`1,000` samples via `time.perf_counter_ns()`).
-3. Runtime ASLR heap/process metadata (`id(object())`, `os.getpid()`, `time.time_ns()`, hostname).
-4. Optional `--online` HTTPS atmospheric seed mixing via Open-Meteo (*offline-by-default* to eliminate external OpSec leakage in air-gapped hosts), encoded through unbiased rejection sampling.
+### 3.2 Valkey 8.1 Multi-User Prefix ACLs (`ADR-0005`)
+Cache containers run `valkey/valkey:8.1-alpine` (BSD-3-Clause) under `user: "999:1000"`, `read_only: true`, `--maxmemory-policy allkeys-lru`, `--save "" --appendonly no`, and `--aclfile`:
+- `user default off` (anonymous/default access disabled on shared and prefix-capable stacks; Overleaf `5.5.0` retains password-authenticated `default` without admin commands due to upstream `OVERLEAF_REDIS_PASS` behavior inside private `app_internal`).
+- `user healthcheck on >$VALKEY_HEALTHCHECK_PASSWORD -@all +ping` (**exact left-to-right rule order mandatory**: putting `+ping -@all` revokes all commands!).
+- Per-service app user (`<org>_<service>`): `-@dangerous -acl -config -module -debug -shutdown -save -bgsave -bgrewriteaof -replicaof -slaveof -keys` plus key-prefix scoping `~<org>_<svc>:* &<org>_<svc>:*` across shared/org buses and prefix-aware workloads (`laravel`, `python`, `node`, `spring`), reloaded live without restarts via `ACL LOAD` / `stratum_acl`.
 
-### 3.3 Valkey 8.1 Hardening (`ADR-0005`)
-Every cache/queue container executes `valkey/valkey:8.1-alpine` under `user: "999:1000"` (`valkey`), `read_only: true`, `--maxmemory-policy allkeys-lru`, `--save "" --appendonly no`, and `--aclfile /tmp/users.acl` (`umask 077`, `chmod 600`) revoking `-acl -config -module -debug -shutdown -save -bgsave -bgrewriteaof -replicaof -slaveof` from `default`. Healthchecks execute `REDISCLI_AUTH` with `valkey-cli ping`.
+### 3.3 L4 Persistence Mediation (`deny ${NPM_DMZ_IP}`) & MongoDB `rs0`
+- `database/nginx/nginx.conf.template` injects `deny ${NPM_DMZ_IP};` inside `stream {}`, preventing a compromised L7 NPM container from opening raw TCP sessions to `:5432` or `:27017`.
+- `mongodb-init-replicaset` (`read_only: true`, `HOME=/tmp`) initializes `rs0` announcing `stratum-database-nginx:27017` centrally or `mongo:27017` inside `<app>_internal`, provisioning `<org>_<service>` credentials via `stdin`.
+- PostgreSQL 16 (`scram-sha-256`) revokes `CREATE` on `public` and `ALL ON DATABASE ... FROM PUBLIC`.
 
-### 3.4 Dynamic Gatekeeper & Org Boundary Routing
-* **Unique-Org Gatekeeper (`stratum-apps-gatekeeper`):** Evaluates `geo $remote_addr $stratum_from_dmz` pre-rewrite (`403 Forbidden` to callers outside `stratum_dmz`), requires `X-Stratum-Upstream` matching `^app-([a-z0-9][a-z0-9-]{0,48})$`, restricts `X-Stratum-Port` to `{80, 3000, 7867, 8000, 8080}`, and resolves upstream IPs via `127.0.0.11 valid=10s`. NPM's `http_top.conf` strips client-sent routing headers before Proxy Host injection.
-* **Multi-Org Boundary (`stratum-org`):** `nginx-org-boundary` restricts HTTP ingress strictly to `allow ${TENANT_INGRESS_SUBNET}; deny all;`, serves modular `conf.d/*.conf` managed atomically (`nginx -t` + rollback + `nginx -s reload`) by `stratum route add` (including `--push-target` for Nextcloud), and resolves container aliases via `127.0.0.11`.
-
-### 3.5 Platform Security Diagnostics (`stratum doctor`)
-`stratum doctor` implements deterministic `[PASS]` / `[FAIL]` / `[INFO]` checks across 10 domains (exiting non-zero on any `[FAIL]`):
-1. Docker daemon availability and Stratum Core directory/config discovery.
-2. `Internal: true` enforcement across DMZ, database blind net, `gateway_internal`, `stratum_applications`, org ingress/internal nets, and `<app>_internal`.
-3. `stratum_egress` (`enable_icc=false`, `cloudflared`-only, exact cardinality `1` in `unique-org`), `gateway_internal` (max/exact 2 members), and `stratum_outbound` (`enable_icc=false`, 0 engines, 0 `cloudflared`).
-4. Persistence engine confinement (zero `postgres`, `mongodb`, `valkey`, or legacy `redis` containers attached to `stratum_dmz` or `stratum_applications`).
-5. Zero Public Ports audit via `ipaddress` (`0.0.0.0` and `::` rejected; `NPM_ADMIN_BIND` restricted to loopback `127.0.0.0/8`, `::1`, or Tailscale `100.64.0.0/10`; app host bindings valid only on `127.0.0.1` in `standalone`).
-6. Incompatible Compose profile detection (`all`, `multi-org` + `unique-org`, `standalone` + production, or mixed `standard` + `dedicated` within the same Compose project).
-7. Kernel `DOCKER-USER` firewall verification via `scripts/stratum-firewall.sh verify` (Linux root hosts; `[INFO]` on non-Linux/unprivileged contexts).
-8. Linux kernel `vm.overcommit_memory` telemetry.
-9. Secret `.env` file permissions (`chmod 600` / `0400` on POSIX hosts).
-10. Backup directory writability plus optional `--live-probes` (in-container `cloudflared` DNS non-resolution and gatekeeper `403`/`400` enforcement).
+### 3.4 Entropy Harvester (`entropy.py`) & `stratum doctor` Diagnostics
+- `stratum secret` hashes OS CSPRNG (`os.urandom(64)`), 1,000 `time.perf_counter_ns()` jitter samples, runtime ASLR process state, and optional `--online` atmospheric mixing via HMAC-SHA512 (*offline-by-default*).
+- `stratum doctor` audits daemon readiness, pre-flight host route conflicts (`10.200.0.0/16`, `10.201.0.0/16`), `/etc/docker/daemon.json` `/28` + `live-restore`, `/28` >80% IP exhaustion, 2-member bay integrity (`--reconcile`), `internal: true` + `enable_icc=false`, `NPM_ADMIN_BIND` & `test` `127.0.0.1` ports, profile mutual exclusion (rejecting mixed `delegated`/`isolated`/`test`, `*-worker` conflicts, or legacy names), `stratum-firewall.sh verify`, `chmod 600 .env`, and `--live-probes`.
+- **Target Linux Host Note:** `DOCKER-USER`, `enable_icc`, `enable_ip_masquerade`, NPM `:81` alongside internal networks, and `daemon.json` `/28` pools are kernel-dependent and must be verified on the production Linux host engine (`verify-isolation.sh` / `stratum doctor --live-probes`).

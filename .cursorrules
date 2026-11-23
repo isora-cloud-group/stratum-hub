@@ -1,15 +1,12 @@
-# .cursorrules — Stratum Hub Rules for AI and IDE
+# .cursorrules — Stratum Hub Pointer Rules
+# Full authoritative instructions live in `CLAUDE.md`. Keep both aligned.
 
-# 1. Architectural Integrity
-- Maintain the single-source-of-truth directory for all 10 Stratum repositories.
-- Enforce the foundational principle: "Isolation by design, not by discipline".
-- Ensure repository links, supported scenario matrices (5 profiles; 4 profiles on Nextcloud/Overleaf), and compatibility matrix stay synchronized.
-- Enforce the Zero Public Ports invariant (`0.0.0.0` strictly prohibited; audited exceptions strictly for `NPM_ADMIN_BIND` loopback/Tailscale/tunnel and `standalone` `127.0.0.1`).
-- Cache tier runs Valkey (`valkey/valkey:8.1-alpine`, BSD-3-Clause) with ACL hardening (Redis® referenced strictly nominatively for RESP compatibility).
-- Describe isolation accurately as Linux kernel network namespaces and `DOCKER-USER` netfilter firewalling (never "physical").
+See `CLAUDE.md` for the complete Stratum Hub specification.
 
-# 2. Versioning & Licensing
-- All artifacts must specify: Apache License, Version 2.0 (Apache-2.0).
-- Author and Copyright: Sandra Gabriela Puerto Torres (SGPT) / Isora Cloud Group (ICG).
-- Canonical URLs point to https://isora.com.co and https://stratum.isora.com.co.
-- Official brand: Stratum Sovereign Multi-Tenant Architecture.
+## Non-Negotiable Guardrails (`v3.1.0`)
+- Maintain accurate single-source-of-truth documentation across all 10 Stratum repositories (`v3.1.0`; `stratum-overleaf` `v3.2.0`).
+- Use **one universal org topology** (`stratum-org` + `tunnel/` bay -> Central NPM `10.201.0.10` + `gateway/docker-compose.bays.yml`). Never reference retired `applications/`, `stratum-apps-gatekeeper`, `stratum_applications`, `unique-org*`, `multi-org*`, or `standalone`.
+- Enforce **Zero Public Ports** terminology (`0.0.0.0`/`::` prohibited; audited exceptions: `NPM_ADMIN_BIND` `:81` loopback/Tailscale and `test` `127.0.0.1`). Describe isolation strictly as Linux kernel network namespaces and `DOCKER-USER` netfilter chains.
+- Workload matrix: `delegated`, `isolated`, `test` (+ `*-worker` + `outbound`); Nextcloud and Overleaf support strictly `isolated` and `test`.
+- Cache tier: Valkey `8.1-alpine` (BSD-3-Clause), `user default off`, `user healthcheck -@all +ping` (Redis® mentioned strictly nominatively).
+- Preserve Apache-2.0 headers and copyright for Sandra Gabriela Puerto Torres (SGPT) / Isora Cloud Group (ICG).

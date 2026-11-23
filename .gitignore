@@ -7,3 +7,7 @@ Thumbs.db
 node_modules/
 dist/
 site/
+
+# Audits and local reports (disallowed in repository history)
+AUDIT*.md
+AUDITORIA*.md
