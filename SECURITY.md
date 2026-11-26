@@ -38,6 +38,8 @@ Send encrypted or private disclosures to **security@isora.com.co** including:
 
 ## 3. Response Timelines & Disclosure Protocol
 
+> **Community Best-Effort Notice (No SLA):** Stratum is released freely to the community without commercial support or binding SLAs. The windows below are voluntary, non-binding targets only.
+
 | Stage | Target Window |
 | :--- | :--- |
 | Initial Acknowledgment | Within 48 hours |

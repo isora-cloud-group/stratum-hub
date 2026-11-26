@@ -57,6 +57,6 @@ Any documentation update or architectural change coordinated from `stratum-hub` 
 
 ## 4. Attribution & Licensing
 - **Architect, Designer & Project Owner:** Sandra Gabriela Puerto Torres (SGPT) *(architect and designer; not the code creator)*
-- **Distributor & Brand:** Isora Cloud Group (ICG) — `https://isora.com.co` · `https://stratum.isora.com.co`
+- **Umbrella Organization:** Isora Cloud Group (ICG) *(non-commercial umbrella organization centralizing project repositories)* — `https://isora.com.co` · `https://stratum.isora.com.co`
 - **Code Generation & AI Engineering:** Google Antigravity AI · DeepSeek *(initial v1 code generation)*
 - **License:** Apache License, Version 2.0 (Apache-2.0) — see `THIRD-PARTY-NOTICES.md` for upstream licenses (`AGPL-3.0`, `SSPL v1`, `BSD-3-Clause`).
