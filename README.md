@@ -5,11 +5,11 @@
 ### Master component directory · Universal organizational islands & 3-mode workload suite (`v3.1.0`)
 
 [![Distributor](https://img.shields.io/badge/Distributor-Isora%20Cloud%20Group-0ea5e9?style=for-the-badge)](https://isora.com.co)
-[![Architect & copyright holder](https://img.shields.io/badge/Architect%20%26%20copyright%20holder-Sandra%20Gabriela%20Puerto%20Torres-f59e0b?style=for-the-badge)](https://www.linkedin.com/in/sandra-puerto/)
+[![Architect & Designer](https://img.shields.io/badge/Architect%20%26%20Designer-Sandra%20Gabriela%20Puerto%20Torres%20(SGPT)-f59e0b?style=for-the-badge&logo=shield&logoColor=white)](https://www.linkedin.com/in/sandra-puerto/)
 [![GitHub](https://img.shields.io/badge/GitHub-@sandra--puerto-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/sandra-puerto)
 [![LinkedIn](https://img.shields.io/badge/LinkedIn-Sandra%20Gabriela%20Puerto%20Torres-0A66C2?style=for-the-badge&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/sandra-puerto/)
-[![Implementation](https://img.shields.io/badge/Implementation-Google%20Antigravity%20AI-6366f1?style=for-the-badge)](#9-authorship-governance-and-license)
-[![v1 Synthesis](https://img.shields.io/badge/v1%20Synthesis-DeepSeek-0ea5e9?style=for-the-badge)](#9-authorship-governance-and-license)
+[![Implementation](https://img.shields.io/badge/Implementation-Google%20Antigravity%20AI-6366f1?style=for-the-badge)](#9-architecture-governance-and-license)
+[![v1 Synthesis](https://img.shields.io/badge/v1%20Synthesis-DeepSeek-0ea5e9?style=for-the-badge)](#9-architecture-governance-and-license)
 [![Version](https://img.shields.io/badge/Architecture-Stratum%20v3.1.0-4f46e5?style=for-the-badge&logo=docker&logoColor=white)](https://github.com/isora-cloud-group/stratum-core)
 [![Security](https://img.shields.io/badge/Security-Zero%20Public%20Ports%20%7C%20DOCKER--USER-10b981?style=for-the-badge)](SECURITY.md)
 [![Compliance](https://img.shields.io/badge/Alignment-ISO%2027001%20%7C%20SOC%202%20%7C%20GDPR%20(Non--Certified)-64748b?style=for-the-badge)](#6-threat-model-shared-responsibility-and-compliance)
@@ -27,7 +27,7 @@
 [**6. Shared responsibility & compliance**](#6-threat-model-shared-responsibility-and-compliance) ·
 [**7. Quick navigation**](#7-module-hierarchy-and-guides) ·
 [**8. Adoption**](#8-enterprise-adoption-and-support) ·
-[**9. Governance**](#9-authorship-governance-and-license)
+[**9. Governance**](#9-architecture-governance-and-license)
 
 ---
 </div>
@@ -187,7 +187,7 @@ To deploy Stratum on private infrastructure, migrate workloads, or contract mana
 
 ---
 
-## 9. Authorship, governance, and license
+## 9. Architecture, governance, and license
 
 | Role | Entity | Scope | Profiles |
 | :--- | :--- | :--- | :--- |
